@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fabric Code Validator — 6‑Letter CSV + Camera</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root { --ok:#16a34a; --bad:#dc2626; --ink:#e5e7eb; --muted:#9ca3af; --bg:#0b1220; --card:#0f172a; --ring:#1f2937; }
+    *{box-sizing:border-box}
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; background:linear-gradient(180deg,#0b1220 0,#0b1220 40%,#0d152b 100%); color:var(--ink); }
+    header { padding:16px 18px; border-bottom:1px solid var(--ring); position:sticky; top:0; background:rgba(11,18,32,.92); backdrop-filter:saturate(120%) blur(8px); z-index:10; }
+    h1 { margin:0 0 4px; font-size:20px; letter-spacing:.2px; }
+    .sub { color:var(--muted); font-size:12px; }
+    main { padding:18px; max-width:1100px; margin:0 auto; }
+    .grid { display:grid; gap:14px; grid-template-columns:1fr; }
+    @media (min-width: 980px){ .grid { grid-template-columns: 380px 1fr; }}
+    .card { background:var(--card); border:1px solid var(--ring); border-radius:16px; padding:14px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+    .card h2 { margin:0 0 8px; font-size:16px; }
+    .muted { color:var(--muted); font-size:12px; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    input[type=file], button, select, input[type=text] { background:#0b1220; border:1px solid #334155; color:#e5e7eb; padding:10px 12px; border-radius:12px; font-size:14px; }
+    button.primary { background:#0ea5e9; border-color:#0ea5e9; color:#001018; font-weight:600; }
+    button.success { background:var(--ok); border-color:var(--ok); color:#001008; font-weight:600; }
+    button.danger { background:var(--bad); border-color:var(--bad); color:#1a0000; font-weight:700; }
+    button:disabled { opacity:.5; filter:saturate(.7); cursor:not-allowed; }
+    .stat { border:1px dashed #334155; border-radius:12px; padding:8px 10px; font-size:13px; display:inline-flex; gap:8px; align-items:center; }
+    .stat b { font-size:14px; }
+    #viewer { width:100%; min-height:340px; background:#020617; border:1px solid #334155; border-radius:14px; display:grid; place-items:center; overflow:hidden; position:relative; }
+    video { width:100%; height:auto; display:block; }
+    canvas.overlay { position:absolute; inset:0; pointer-events:none; }
+    .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; border:1px solid #334155; background:#0b1220; font-size:12px; color:#cbd5e1; }
+    .ok { color:#bbf7d0; border-color:#14532d; background:#052e1a; }
+    .bad{ color:#fecaca; border-color:#7f1d1d; background:#2b0b0b; }
+    .table { width:100%; border-collapse:separate; border-spacing:0; }
+    .table th, .table td { padding:8px 10px; font-size:13px; border-bottom:1px solid #1f2937; }
+    .table th { text-align:left; color:#9ca3af; position:sticky; top:0; background:var(--card); }
+    .table tr.added td { background:rgba(22,163,74,.10); }
+    .table tr.invalid td { background:rgba(220,38,38,.10); }
+    .tag { font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size:12px; }
+    details summary { cursor:pointer; color:#93c5fd; }
+    .flash { animation: flash .2s ease-in-out 2; }
+    @keyframes flash { 50% { background:#3f1d1d; } }
+    .warn { background:#2b0b0b; border:1px solid #7f1d1d; color:#fecaca; padding:10px; border-radius:12px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fabric Code Validator</h1>
+    <div class="sub">Master list = single CSV column of <b>6 letters</b> (e.g., <span class="tag">FRPEBL</span>). Scan → beep valid/invalid → exports.</div>
+  </header>
+
+  <main>
+    <div class="grid">
+      <section class="card">
+        <h2>1) Load Master List (Single Column)</h2>
+        <p class="muted">CSV may have a header or not. We only read the <b>first column</b>. Each code must be exactly <b>6 letters A–Z</b>.</p>
+        <div class="row">
+          <input id="csvFile" type="file" accept=".csv" />
+          <button id="btnUseDemo" type="button">Use Demo List</button>
+          <button id="btnClearMaster" type="button">Clear</button>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+          <div class="stat">Master codes: <b id="statMaster">0</b></div>
+          <div class="stat">Valid scanned (unique): <b id="statValid">0</b></div>
+          <div class="stat">Invalid scans: <b id="statInvalid">0</b></div>
+          <div class="stat">Remaining: <b id="statRemaining">0</b></div>
+        </div>
+        <details style="margin-top:10px;">
+          <summary>CSV examples</summary>
+<pre style="white-space:pre-wrap; background:#0a0f1c; border:1px solid #233040; border-radius:8px; padding:10px;">
+# With header
+code
+FRPEBL
+NAVMAR
+SAGREE
+
+# No header
+FRPEBL
+NAVMAR
+SAGREE
+</pre>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>2) Scan (Camera or Manual)</h2>
+        <div class="warn" id="secureWarn" style="display:none;">Camera requires a secure origin (<b>https://</b> or <b>http://localhost</b>). You can still use manual entry below.</div>
+        <div class="row" style="margin-bottom:8px;">
+          <button id="btnStart" class="primary" disabled>Start Camera</button>
+          <button id="btnStop" disabled>Stop</button>
+        </div>
+        <div id="viewer"><span class="muted">Camera preview will appear here (if supported).</span></div>
+        <div class="row" style="margin-top:10px;">
+          <input id="manual" inputmode="latin" autocapitalize="characters" maxlength="6" placeholder="Type or paste 6-letter code (e.g., FRPEBL), Enter to add" />
+          <button id="btnManual">Add</button>
+        </div>
+        <div class="row" style="margin-top:10px; gap:6px;">
+          <span class="pill ok">Valid = short beep</span>
+          <span class="pill bad">Invalid/format = long red beep</span>
+        </div>
+      </section>
+
+      <section class="card" style="grid-column:1 / -1;">
+        <h2>Results</h2>
+        <div class="row" style="margin-bottom:8px;">
+          <button id="btnExportValid" class="success" disabled>Export Valid Scans CSV</button>
+          <button id="btnExportInvalid" class="danger" disabled>Export Invalid Scans CSV</button>
+          <button id="btnExportMissing" disabled>Export Remaining CSV</button>
+          <button id="btnReset">Reset Scans</button>
+        </div>
+        <div class="card" style="padding:0; overflow:auto;">
+          <table class="table" id="tblScans">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>When</th>
+                <th>Code</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Remaining (Not Yet Scanned)</h2>
+        <p class="muted">Codes in the master list not scanned at least once.</p>
+        <div id="missing" class="muted">—</div>
+      </section>
+
+      <section class="card">
+        <h2>Self‑Tests</h2>
+        <p class="muted">Quick checks to ensure parsing/validation logic matches your requirements.</p>
+        <div id="tests" class="muted">Running…</div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // ===== Utilities =====
+    const el = (id)=>document.getElementById(id);
+    const statMaster=el('statMaster'), statValid=el('statValid'), statInvalid=el('statInvalid'), statRemaining=el('statRemaining');
+
+    const audioCtx = (window.AudioContext) ? new AudioContext() : null;
+    function tone(freq=880, ms=120){
+      if(!audioCtx) return; const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type='sine'; o.frequency.value=freq; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.001, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.2, audioCtx.currentTime + 0.01);
+      o.start(); setTimeout(()=>{ g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.05); o.stop(); }, ms);
+    }
+
+    // Normalize codes: uppercase letters only, length 6
+    function normalizeCode(x){
+      if(x==null) return null; const s = String(x).trim().toUpperCase();
+      if(!/^[A-Z]{6}$/.test(s)) return null; return s;
+    }
+
+    // Minimal CSV first-column parser (handles CRLF, quotes on first col)
+    function parseCsvFirstColumn(text){
+      const lines = text.replace(/
+?/g,'
+').split('
+').filter(Boolean);
+      const out = [];
+      for(let i=0;i<lines.length;i++){
+        let line = lines[i];
+        // Grab first field only (basic CSV: quoted or unquoted)
+        let first = '';
+        if(line.startsWith('"')){
+          const m = line.match(/^"((?:[^"\]|\.|"")*)"/); // naive quoted field
+          first = m? m[1].replace(/""/g,'"') : line.slice(1);
+        } else {
+          const idx = line.indexOf(','); first = idx>=0? line.slice(0, idx) : line;
+        }
+        const code = normalizeCode(first);
+        if(code) out.push(code);
+      }
+      return out;
+    }
+
+    // CSV export
+    function exportCsv(rows, filename){
+      const header = Object.keys(rows[0]||{code:''}).join(',');
+      const data = rows.map(r=>Object.values(r).map(v=>String(v).includes(',')?`"${String(v).replace(/"/g,'""')}"`:String(v)).join(',')).join('
+');
+      const csv = header + (data? '
+'+data : '');
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+    }
+
+    // ===== State =====
+    const state = {
+      masterSet: new Set(),
+      scanned: [], // { ts, code, valid }
+      seen: new Set(),
+      invalid: [],
+      stream: null,
+      detector: null,
+      rafId: null,
+      video: null,
+      canvas: null,
+      ctx: null,
+      secure: (location.protocol === 'https:' || location.hostname === 'localhost'),
+    };
+
+    function updateStats(){
+      statMaster.textContent = state.masterSet.size;
+      statValid.textContent = state.seen.size;
+      statInvalid.textContent = state.invalid.length;
+      statRemaining.textContent = Math.max(0, state.masterSet.size - state.seen.size);
+      el('btnStart').disabled = !state.secure || state.masterSet.size===0 || !('BarcodeDetector' in window);
+      el('btnExportValid').disabled = state.scanned.filter(s=>s.valid).length===0;
+      el('btnExportInvalid').disabled = state.invalid.length===0;
+      el('btnExportMissing').disabled = (state.masterSet.size - state.seen.size)===0;
+      renderMissing();
+      el('secureWarn').style.display = state.secure? 'none':'block';
+    }
+
+    function parseMasterFromText(text){
+      const codes = parseCsvFirstColumn(text);
+      state.masterSet = new Set(codes);
+      state.scanned.length=0; state.invalid.length=0; state.seen.clear();
+      renderScans(); updateStats();
+    }
+
+    function renderMissing(){
+      const missing = [];
+      for(const code of state.masterSet){ if(!state.seen.has(code)) missing.push(code); }
+      el('missing').innerHTML = missing.length? missing.map(c=>`<span class="tag">${c}</span>`).slice(0,300).join(' ')+(missing.length>300?' …':'') : '<span class="ok pill">All accounted for ✔</span>';
+    }
+
+    function renderScans(){
+      const tbody = document.querySelector('#tblScans tbody');
+      tbody.innerHTML='';
+      state.scanned.forEach((s, i)=>{
+        const tr = document.createElement('tr'); tr.className = s.valid ? 'added' : 'invalid';
+        tr.innerHTML = `
+          <td>${i+1}</td>
+          <td>${new Date(s.ts).toLocaleTimeString()}</td>
+          <td class="tag">${s.code}</td>
+          <td>${s.valid?'<span class="pill ok">VALID</span>':'<span class="pill bad">INVALID</span>'}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function recordScan(raw){
+      const code = normalizeCode(raw);
+      const isFormatOk = !!code;
+      const valid = isFormatOk && state.masterSet.has(code);
+      const rec = { ts: Date.now(), code: code || String(raw).trim().toUpperCase(), valid };
+      state.scanned.unshift(rec);
+      if(valid){ state.seen.add(code); tone(990,110); }
+      else { state.invalid.unshift(rec); document.body.classList.add('flash'); setTimeout(()=>document.body.classList.remove('flash'), 220); tone(220,280); }
+      renderScans(); updateStats();
+    }
+
+    // ===== Events: CSV Loading =====
+    el('csvFile').addEventListener('change', (e)=>{
+      const f = e.target.files[0]; if(!f) return;
+      const reader = new FileReader(); reader.onload = ()=>parseMasterFromText(reader.result); reader.readAsText(f);
+    });
+
+    el('btnUseDemo').addEventListener('click', ()=>{
+      const demo = 'code
+FRPEBL
+NAVMAR
+SAGREE
+'; parseMasterFromText(demo);
+    });
+
+    el('btnClearMaster').addEventListener('click', ()=>{ parseMasterFromText(''); });
+
+    el('btnManual').addEventListener('click', ()=>{
+      const v = el('manual').value; if(!v) return; recordScan(v); el('manual').value=''; el('manual').focus();
+    });
+    el('manual').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); el('btnManual').click(); }});
+
+    el('btnExportValid').addEventListener('click', ()=>{
+      const rows = state.scanned.filter(s=>s.valid).map(s=>({ when:new Date(s.ts).toISOString(), code:s.code }));
+      if(rows.length) exportCsv(rows, 'valid_scans.csv');
+    });
+
+    el('btnExportInvalid').addEventListener('click', ()=>{
+      const rows = state.invalid.map(s=>({ when:new Date(s.ts).toISOString(), code:s.code }));
+      if(rows.length) exportCsv(rows, 'invalid_scans.csv');
+    });
+
+    el('btnExportMissing').addEventListener('click', ()=>{
+      const rows = [...state.masterSet].filter(c=>!state.seen.has(c)).map(c=>({ code:c }));
+      if(rows.length) exportCsv(rows, 'remaining_missing.csv');
+    });
+
+    el('btnReset').addEventListener('click', ()=>{
+      state.scanned.length=0; state.invalid.length=0; state.seen.clear(); renderScans(); updateStats();
+    });
+
+    // ===== Camera via BarcodeDetector (no external libs) =====
+    async function startCamera(){
+      if(!('BarcodeDetector' in window)) { alert('BarcodeDetector not supported on this browser. Use manual entry or try a newer Safari/Chrome.'); return; }
+      try {
+        state.detector = new BarcodeDetector({ formats: ['code_128','qr_code','ean_13','ean_8','upc_a','upc_e','code_39'] });
+      } catch(e){ state.detector = new BarcodeDetector(); }
+
+      state.video = document.createElement('video'); state.video.setAttribute('playsinline','');
+      state.canvas = document.createElement('canvas'); state.canvas.className='overlay'; state.ctx = state.canvas.getContext('2d');
+      el('viewer').innerHTML=''; el('viewer').appendChild(state.video); el('viewer').appendChild(state.canvas);
+
+      state.stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' }, audio:false });
+      state.video.srcObject = state.stream; await state.video.play();
+
+      function resize(){ state.canvas.width = state.video.videoWidth; state.canvas.height = state.video.videoHeight; }
+      state.video.addEventListener('loadedmetadata', resize); resize();
+
+      async function tick(){
+        if(!state.video || state.video.readyState < 2) { state.rafId = requestAnimationFrame(tick); return; }
+        try {
+          const barcodes = await state.detector.detect(state.video);
+          state.ctx.clearRect(0,0,state.canvas.width,state.canvas.height);
+          if(barcodes.length){
+            for(const b of barcodes){
+              const code = String(b.rawValue||'').trim();
+              if(code){ recordScan(code); break; }
+            }
+          }
+        } catch(err){ /* ignore transient detect errors */ }
+        state.rafId = requestAnimationFrame(tick);
+      }
+      tick();
+      el('btnStop').disabled=false; el('btnStart').disabled=true;
+    }
+
+    async function stopCamera(){
+      if(state.rafId) cancelAnimationFrame(state.rafId); state.rafId=null;
+      if(state.video){ try{ state.video.pause(); }catch{} }
+      if(state.stream){ for(const t of state.stream.getTracks()) t.stop(); }
+      state.stream=null; state.video=null; el('viewer').innerHTML='<span class="muted">Camera stopped.</span>';
+      el('btnStop').disabled=true; el('btnStart').disabled=false;
+    }
+
+    el('btnStart').addEventListener('click', startCamera);
+    el('btnStop').addEventListener('click', stopCamera);
+
+    // ===== Self-tests =====
+    function runTests(){
+      const results = [];
+      function expect(name, cond){ results.push({name, pass: !!cond}); }
+
+      // normalizeCode tests
+      expect('normalize ok FRPEBL', normalizeCode('frpebl')==='FRPEBL');
+      expect('normalize reject digits', normalizeCode('AB12CD')===null);
+      expect('normalize reject 5 letters', normalizeCode('ABCDE')===null);
+      expect('normalize reject 7 letters', normalizeCode('ABCDEFG')===null);
+
+      // CSV parse tests
+      const csv1 = 'code
+FRPEBL
+NAVMAR
+SAGREE
+';
+      const csv2 = 'FRPEBL
+NAVMAR
+SAGREE
+';
+      const csv3 = 'code,desc
+FRPEBL,Fabric A
+NAVMAR,Fabric B
+';
+      const csv4 = '"FRPEBL",extra
+"NAVMAR"
+';
+      const p1 = parseCsvFirstColumn(csv1); const p2 = parseCsvFirstColumn(csv2);
+      const p3 = parseCsvFirstColumn(csv3); const p4 = parseCsvFirstColumn(csv4);
+      expect('csv1 length 3', p1.length===3);
+      expect('csv2 first FRPEBL', p2[0]==='FRPEBL');
+      expect('csv3 first FRPEBL', p3[0]==='FRPEBL');
+      expect('csv4 first FRPEBL', p4[0]==='FRPEBL');
+
+      // Master/scan logic tests
+      state.masterSet = new Set(['FRPEBL','NAVMAR']);
+      state.scanned.length=0; state.invalid.length=0; state.seen.clear();
+      recordScan('FRPEBL'); // valid
+      recordScan('XXXXXX'); // invalid format -> invalid
+      recordScan('NAVMAR'); // valid
+      expect('seen size 2', state.seen.size===2);
+      expect('invalid >0', state.invalid.length>0);
+
+      // Render results
+      const passCount = results.filter(r=>r.pass).length;
+      el('tests').innerHTML = results.map(r=>`<div>${r.pass? '✅' : '❌'} ${r.name}</div>`).join('') + `<div style="margin-top:6px;">Passed ${passCount}/${results.length}</div>`;
+    }
+
+    // Init
+    if(!state.secure){ el('secureWarn').style.display='block'; }
+    updateStats();
+    runTests();
+  </script>
+</body>
+</html>
